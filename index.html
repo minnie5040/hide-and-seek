@@ -79,6 +79,7 @@ h1{font-size:clamp(44px,9vw,84px);line-height:1.05;margin:0}
 <div id="lobby" hidden><div id="l1"><h2>친구랑 같이</h2><label>내 이름<input id="nick" maxlength="8" autocomplete="off"></label><button class="go wide" id="mk">방 만들기</button><div class="two"><label>방 번호<input id="cin" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="숫자 4자리"></label><button id="jn">들어가기</button></div><div id="rooms"></div><p id="nst" role="status"></p><button class="wide" id="l1b" style="margin-top:12px">뒤로</button></div>
 <div id="l2" hidden><p style="margin:0">방 번호</p><div id="code"></div><p id="tip" style="margin:0"></p><div id="ppl"></div><label id="lenL">한 판 시간<select id="len"><option value="60">60초</option><option value="90" selected>90초</option><option value="120">120초</option><option value="180">180초</option></select></label><button class="go wide" id="st">시작</button><button class="wide" id="lv" style="margin-top:8px">방 나가기</button></div></div>
 <div id="end" hidden><div><h2 id="eT"></h2><p id="eP"></p><div class="row"><button class="go" id="eGo"></button><button id="eMenu">처음 화면으로</button></div></div></div>
+<script src="firebase-config.js"></script><script src="net-firebase.js"></script>
 <script>
 const $=i=>document.getElementById(i),cv=$('cv'),g=cv.getContext('2d');
 const C=40,GW=40,GH=28,WW=GW*C,WH=GH*C,TAU=Math.PI*2;
@@ -369,14 +370,19 @@ const nick=()=>($('nick').value.trim()||'친구').slice(0,8),str=(s,n)=>typeof s
 const clean=o=>o&&typeof o==='object'?{id:num(o.id,0,1e9),ph:['lobby','count','play','end'].includes(o.ph)?o.ph:'lobby',T:num(o.T,0,600),len:num(o.len,30,300),sk:str(o.sk,40),pick:str(o.pick,40),pl:Array.isArray(o.pl)?o.pl.slice(0,8).map(s=>str(s,40)):[],out:Array.isArray(o.out)?o.out.slice(0,8).map(s=>str(s,40)):[],miss:[num(o.miss?.[0],0,1e9),num(o.miss?.[1],0,PROPS.length-1)|0],win:str(o.win,2),sc:o.sc&&typeof o.sc==='object'?Object.fromEntries(Object.entries(o.sc).slice(0,20).map(([k,v])=>[k,num(v,0,9999)])):{}}:null;
 const ppl=()=>room?room.peers().filter(p=>p.kind!=='agent'):[],myId=()=>ppl().find(p=>p.sameTab)?.peer||'',nameOf=id=>{const p=ppl().find(p=>p.peer===id);return p?str(p.presence.n,8)||'친구':net?.names[id]||'친구'};
 const posOf=p=>{const a=p?.presence.p;return Array.isArray(a)&&net&&a[5]===net.G?.id?{x:num(a[0],0,WW),y:num(a[1],0,WH),dir:num(a[2],-1e4,1e4),mv:!!a[3],in:PROPS[a[4]]||null}:null};
-function netStatus(){const t={wait:'연결하는 중이에요…',off:'지금은 연결할 수 없어요. Claude에 로그인하고 이 페이지에 초대받은 사람만 같이 할 수 있어요.',on:'친구가 이 페이지를 열고 같은 방 번호로 들어오면 돼요.'}[roomState];$('nst').textContent=net?.err||t;$('mk').disabled=$('jn').disabled=roomState!=='on'}
-async function connect(){try{R0=window.claude?.use?await claude.use('room'):null}catch{R0=null}roomState=R0?'on':'off';if(R0){const bad=()=>{roomState='off';if(net)quitNet('연결이 끊겼어요.');netStatus()};R0.onPeers(drawRooms,bad)}netStatus();if(R0&&wantRoom){const c=wantRoom;wantRoom='';openLobby();enter(c,false)}}
+function netStatus(){const t={wait:'연결하는 중이에요…',off:window.claude?'지금은 연결할 수 없어요. Claude에 로그인하고 이 페이지에 초대받은 사람만 같이 할 수 있어요.':'지금은 연결할 수 없어요. 인터넷을 확인하고 새로고침해 주세요.',on:'친구가 이 페이지를 열고 같은 방 번호로 들어오면 돼요.'}[roomState];$('nst').textContent=net?.err||t;$('mk').disabled=$('jn').disabled=roomState!=='on'}
+async function connect(){try{R0=window.claude?.use?await claude.use('room'):window.HS_FIREBASE?await hsFirebase(HS_FIREBASE):null}catch{R0=null}roomState=R0?'on':'off';if(R0){const bad=()=>{roomState='off';if(net)quitNet('연결이 끊겼어요.');netStatus()};R0.onPeers(drawRooms,bad)}netStatus();if(R0&&wantRoom){const c=wantRoom;wantRoom='';openLobby();enter(c,false)}}
 let wantRoom='';
 function drawRooms(){if(room||!R0)return;const m=new Map();for(const p of R0.peers()){const r=p.presence.room;if(typeof r==='string'&&/^\d{4}$/.test(r)){const o=m.get(r)||[];o.push(str(p.presence.n,8)||'친구');m.set(r,o)}}
  $('rooms').replaceChildren(...[...m].slice(0,5).map(([c,n])=>{const b=document.createElement('button'),x=document.createElement('span'),y=document.createElement('span');x.textContent=`${c}번 방`;y.textContent=n.length>1?`${n[0]} 외 ${n.length-1}명`:n[0];b.append(x,y);b.onclick=()=>enter(c,false);return b}))}
 function openLobby(){idle();screens('lobby');$('l1').hidden=!!room;$('l2').hidden=!room;netStatus();drawRooms();if(room)drawLobby()}
 async function enter(code,create){wake();if(roomState!=='on'||enter.busy)return;enter.busy=true;store.nick=nick();save();$('nst').textContent='방에 들어가는 중이에요…';
- try{const r=await R0.join('hs-'+code);room=r;net={code,host:create,G:null,seen:null,cur:-1,act:[0,0],gig:0,av:new Map(),names:{},gone:{},acts:{},t0:performance.now(),last:performance.now(),sent:0,pub:0};
+ try{let r=await R0.join('hs-'+code);
+  if(r.complete){ // 방에 누가 있는지 바로 알 수 있을 때: 새 방은 빈 번호로, 들어가기는 있는 방만
+   const busy=()=>r.peers().some(p=>!p.sameTab);
+   if(create)for(let i=0;i<8&&busy();i++){await r.leave();code=String(1000+Math.random()*9000|0);r=await R0.join('hs-'+code)}
+   if(create?busy():!busy()){await r.leave();$('nst').textContent=create?'빈 방을 찾지 못했어요. 다시 눌러 주세요.':`${code}번 방이 없어요. 번호를 확인해 주세요.`;return}}
+  room=r;net={code,host:create,G:null,seen:null,cur:-1,act:[0,0],gig:0,av:new Map(),names:{},gone:{},acts:{},t0:performance.now(),last:performance.now(),sent:0,pub:0};
   r.onPeers(c=>{for(const p of c.peers)net&&(net.names[p.peer]=str(p.presence.n,8)||'친구');if(net&&room===r)drawLobby()},()=>{if(room===r)quitNet('방 연결이 끊겼어요. 다시 들어와 주세요.')});
   if(create)net.G=clean({ph:'lobby',len:90});
   r.presence({n:nick(),...(create?{g:net.G}:{})}).catch(()=>{});R0.presence({room:code,n:nick()}).catch(()=>{});openLobby()}
@@ -455,8 +461,8 @@ addEventListener('blur',()=>{keys.clear();stick=null});document.addEventListener
 // ---------- 시작 ----------
 [['mSeek',(c)=>drawKid(c,Object.assign(hero(28,56)),true)],['mHide',c=>{drawKid(c,kid(0,28,46));drawProp(c,{k:'bush',x:28,y:48,shake:0})}],['mNet',c=>{c.scale(.8,.8);drawKid(c,kid(1,20,64));drawKid(c,kid(5,49,68))}]].forEach(([id,f])=>{const c=$(id).querySelector('canvas').getContext('2d');c.scale(3,3);f(c)});
 $('nick').value=str(store.nick,8);sndL();
-// GitHub Pages에는 실시간 방 기능이 없어 멀티플레이 버튼을 숨긴다
-if(/\.github\.io$/.test(location.hostname))$('mNet').hidden=true;
+// Claude 페이지 밖에서는 firebase-config.js에 설정이 있을 때만 멀티플레이를 보여 준다
+if(!window.claude&&!window.HS_FIREBASE)$('mNet').hidden=true;
 let last=0;function frame(t){const dt=Math.min(.05,(t-last)/1000||0);last=t;netSync();if(!paused){update(dt);render(dt)}requestAnimationFrame(frame)}
 function boot(s){size();menu();if(s?.code)wantRoom=String(s.code);else if(s?.mode==='seek'||s?.mode==='hide')start(s.mode,s.lvl||1);connect();requestAnimationFrame(frame)}
 const hot=window.claude?.hot;hot?.snapshot?.(()=>({mode,lvl,code:net?.code||''}));if(hot?.ready)hot.ready(boot);else boot(hot?.data);
